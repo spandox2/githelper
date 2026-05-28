@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+
+REPO_DIR="$(pwd)"
+
+usage() {
+  echo "Usage:"
+  echo "  githelper init --force <reponame>  - Init new repo and push to GitHub"
+  echo "  githelper fresh                    - Nuke local, pull clean copy"
+  echo "  githelper status                   - Show changed files + last 5 commits"
+  echo "  githelper diff                     - Show line-by-line uncommitted changes"
+  echo "  githelper showchanges              - Show files differing from origin/main"
+  echo "  githelper pr <branch> <msg>        - Branch, commit, push, open PR"
+  exit 1
+}
+
+cmd="$1"
+
+if [[ -z "$cmd" ]]; then
+  usage
+elif [[ "$cmd" == "init" ]]; then
+  if [[ "$2" != "--force" || -z "$3" ]]; then
+    echo "Error: init requires --force and a repo name."
+    echo "Usage: githelper init --force <reponame>"
+    echo "Note: create the repo on GitHub first before running this."
+    exit 1
+  fi
+
+  reponame="$3"
+
+  # Must not already be a git repo
+  if [[ -d "$REPO_DIR/.git" ]]; then
+    echo "Error: already a git repository. Use 'githelper pr' to push changes."
+    exit 1
+  fi
+
+  # Must have a README.md
+  if [[ ! -f "$REPO_DIR/README.md" ]]; then
+    echo "Error: no README.md found in current directory."
+    echo "Add a README.md before initializing."
+    exit 1
+  fi
+
+  echo "Initializing repo: $reponame"
+  git init
+  git add .
+  git commit -m "Initial commit"
+  git branch -M main
+  git remote add origin "git@github.com:spandox2/${reponame}.git"
+  git push -u origin main
+
+  echo ""
+  echo "Done — pushed to https://github.com/spandox2/${reponame}"
+
+# All other commands require an existing git repo
+elif [[ ! -d "$REPO_DIR/.git" ]]; then
+  echo "Not in a git dir"
+  exit 2
+
+elif [[ "$cmd" == "fresh" ]]; then
+  echo "Fetching and resetting to origin/main..."
+  git fetch origin
+  git checkout main 2>/dev/null || git checkout -f main
+  git reset --hard origin/main
+  git clean -fd
+  echo "Done — clean copy of main."
+
+elif [[ "$cmd" == "diff" ]]; then
+  git diff
+
+elif [[ "$cmd" == "status" ]]; then
+  git status -sb
+  echo ""
+  git log --oneline -5
+
+elif [[ "$cmd" == "showchanges" ]]; then
+  echo "=== Local uncommitted changes ==="
+  git status -sb
+  echo ""
+  echo "=== Differs from origin/main ==="
+  git diff origin/main --name-only
+
+elif [[ "$cmd" == "pr" ]]; then
+  if [[ $# -ne 3 ]]; then
+    echo "Error: pr requires exactly 2 arguments."
+    echo "Usage: githelper pr <branch-name> \"commit message\""
+    echo "       Note: wrap your message in quotes"
+    exit 1
+  fi
+  branch="$2"
+  message="$3"
+
+  if [[ -z "$branch" || -z "$message" ]]; then
+    echo "Usage: githelper pr <branch-name> \"commit message\""
+    exit 1
+  fi
+
+  git checkout main
+  git pull
+  git checkout -b "$branch"
+  git add .
+  git commit -m "$message"
+  git push -u origin "$branch"
+
+  REMOTE=$(git remote get-url origin)
+  REPO=$(echo "$REMOTE" | sed 's/.*github.com[:/]//' | sed 's/\.git$//')
+  echo ""
+  echo "Open your PR here:"
+  echo "https://github.com/$REPO/compare/$branch?expand=1"
+
+else
+  usage
+fi
+
